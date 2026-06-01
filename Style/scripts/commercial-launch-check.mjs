@@ -3,8 +3,12 @@ const blockers = [
     id: "persistent-database",
     label: "Real database persistence",
     env: "DATABASE_URL",
-    isSatisfied: (value) => Boolean(value) && !value.startsWith("file:") && !value.includes("dev.db"),
-    guidance: "Set DATABASE_URL to a production database such as PostgreSQL, not SQLite/dev storage.",
+    isSatisfied: (value) =>
+      Boolean(value) &&
+      !value.startsWith("file:") &&
+      !value.includes("dev.db") &&
+      process.env.CATALOGUE_DATA_SOURCE === "database",
+    guidance: "Set DATABASE_URL to a production database such as PostgreSQL and set CATALOGUE_DATA_SOURCE=database.",
   },
   {
     id: "payments",

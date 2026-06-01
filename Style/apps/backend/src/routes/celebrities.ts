@@ -1,6 +1,13 @@
 import { Router } from "express";
 import type { Request, Response } from "express";
 import { celebrityRecords } from "../data/catalogue.js";
+import {
+  createCelebrityInDatabase,
+  deleteCelebrityFromDatabase,
+  findCelebritiesFromDatabase,
+  findCelebrityFromDatabase,
+  updateCelebrityInDatabase,
+} from "../data/catalogue-db.js";
 
 // Mutable in-memory store seeded from catalogue
 export const celebrityStore = [...celebrityRecords];
@@ -8,9 +15,14 @@ export const celebrityStore = [...celebrityRecords];
 export const celebritiesRouter = Router();
 
 // GET all — supports ?industry=&search= filters
-celebritiesRouter.get("/", (req: Request, res: Response) => {
+celebritiesRouter.get("/", async (req: Request, res: Response) => {
   let results = [...celebrityStore];
-  const { industry, search } = req.query as Record<string, string>;
+  const { industry, search, includeUnapproved } = req.query as Record<string, string>;
+  const databaseResults = await findCelebritiesFromDatabase({ industry, search, includeUnapproved: includeUnapproved === "true" });
+  if (databaseResults) {
+    res.json({ data: databaseResults });
+    return;
+  }
   if (industry) {
     results = results.filter((c) => c.industry.toLowerCase() === industry.toLowerCase());
   }
@@ -24,14 +36,21 @@ celebritiesRouter.get("/", (req: Request, res: Response) => {
 });
 
 // GET single
-celebritiesRouter.get("/:id", (req: Request, res: Response) => {
-  const item = celebrityStore.find((c) => c.id === req.params.id);
+celebritiesRouter.get("/:id", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const includeUnapproved = req.query.includeUnapproved === "true";
+  const databaseItem = await findCelebrityFromDatabase(id, includeUnapproved);
+  if (databaseItem) {
+    res.json({ data: databaseItem });
+    return;
+  }
+  const item = celebrityStore.find((c) => c.id === id);
   if (!item) { res.status(404).json({ message: "Celebrity not found" }); return; }
   res.json({ data: item });
 });
 
 // POST create
-celebritiesRouter.post("/", (req: Request, res: Response) => {
+celebritiesRouter.post("/", async (req: Request, res: Response) => {
   const { name, industry, bio, profileImage, bannerImage, styleTags } = req.body;
   if (!name || !industry) {
     res.status(400).json({ message: "name and industry are required" });
@@ -40,6 +59,15 @@ celebritiesRouter.post("/", (req: Request, res: Response) => {
   const id = name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
   if (celebrityStore.find((c) => c.id === id)) {
     res.status(409).json({ message: "Celebrity with this name already exists" });
+    return;
+  }
+  const databaseItem = await createCelebrityInDatabase({
+    ...req.body,
+    id,
+    verificationStatus: req.body.verificationStatus || "draft",
+  });
+  if (databaseItem) {
+    res.status(201).json({ data: databaseItem });
     return;
   }
   const newItem = {
@@ -56,10 +84,16 @@ celebritiesRouter.post("/", (req: Request, res: Response) => {
 });
 
 // PUT update
-celebritiesRouter.put("/:id", (req: Request, res: Response) => {
-  const idx = celebrityStore.findIndex((c) => c.id === req.params.id);
+celebritiesRouter.put("/:id", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const databaseItem = await updateCelebrityInDatabase(id, req.body);
+  if (databaseItem) {
+    res.json({ data: databaseItem });
+    return;
+  }
+  const idx = celebrityStore.findIndex((c) => c.id === id);
   if (idx === -1) { res.status(404).json({ message: "Celebrity not found" }); return; }
-  const updated = { ...celebrityStore[idx], ...req.body, id: req.params.id };
+  const updated = { ...celebrityStore[idx], ...req.body, id };
   if (req.body.styleTags && !Array.isArray(req.body.styleTags)) {
     updated.styleTags = String(req.body.styleTags).split(",").map((t: string) => t.trim());
   }
@@ -68,8 +102,14 @@ celebritiesRouter.put("/:id", (req: Request, res: Response) => {
 });
 
 // DELETE
-celebritiesRouter.delete("/:id", (req: Request, res: Response) => {
-  const idx = celebrityStore.findIndex((c) => c.id === req.params.id);
+celebritiesRouter.delete("/:id", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const databaseDeleted = await deleteCelebrityFromDatabase(id);
+  if (databaseDeleted) {
+    res.json({ message: "Deleted" });
+    return;
+  }
+  const idx = celebrityStore.findIndex((c) => c.id === id);
   if (idx === -1) { res.status(404).json({ message: "Celebrity not found" }); return; }
   celebrityStore.splice(idx, 1);
   res.json({ message: "Deleted" });

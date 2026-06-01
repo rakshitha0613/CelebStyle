@@ -14,6 +14,31 @@ Manufacturer data is curated in `Style/apps/backend/src/routes/manufacturers.ts`
 
 Images currently come from seed URLs. When a seed image is missing, the backend falls back to a Wikipedia article screenshot through `image.thum.io`.
 
+## Professional Database Catalogue Flow
+
+The project now supports moving catalogue data out of local files and into a backend-controlled database workflow.
+
+The intended production path is:
+
+1. Configure PostgreSQL through `DATABASE_URL`.
+2. Run Prisma schema sync with `npm run db:push --workspace apps/backend`.
+3. Import the curated catalogue through `npm run catalogue:import --workspace apps/backend`.
+4. Set `CATALOGUE_DATA_SOURCE=database`.
+5. Public APIs such as `GET /api/celebrities`, `GET /api/outfits`, and `GET /api/manufacturers` read from database records where `verificationStatus = "approved"`.
+
+This creates the correct commercial architecture:
+
+```txt
+Curated source/import
+  -> backend import job
+  -> PostgreSQL records with verification metadata
+  -> admin review and approval
+  -> public API returns approved records only
+  -> website displays approved records
+```
+
+The local seed files remain as a demo fallback. They should not be treated as the commercial source of truth once database mode is enabled.
+
 ## Customer Trust Features Implemented
 
 - Trust Center page: `/trust`
@@ -116,6 +141,8 @@ reviewNotes: string;
 ```
 
 This prevents the website from showing unreviewed details as if they were official or commercially licensed.
+
+The database schema now includes those verification fields on celebrities, outfits, and manufacturers, plus `publishedAt`. The current import script can move seed data into the database as approved demo records, but for real launch those imported records should be enriched with source URLs, licensing evidence, and named admin approvals.
 
 ## Security Risk If Admin Is Not Protected
 

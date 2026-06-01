@@ -3,49 +3,76 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = "file:./dev.db"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model Celebrity {
-  id           String   @id @default(cuid())
-  name         String
-  industry     String
-  bio          String
-  profileImage String
-  bannerImage  String
-  styleTags    String   @default("[]")
-  outfits      Outfit[]
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  name               String
+  industry           String
+  bio                String
+  profileImage       String
+  bannerImage        String
+  styleTags          String   @default("[]")
+  verificationStatus String   @default("draft")
+  sourceUrl          String?
+  sourceType         String   @default("internal_seed")
+  licenseStatus      String   @default("public_reference_only")
+  verifiedBy         String?
+  verifiedAt         DateTime?
+  reviewNotes        String?
+  publishedAt        DateTime?
+  outfits            Outfit[]
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 
 model Manufacturer {
-  id           String   @id @default(cuid())
-  name         String
-  location     String
-  rating       Float
-  contactEmail String
-  verified     Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  outfitLinks  OutfitManufacturer[]
+  id                 String   @id @default(cuid())
+  name               String
+  location           String
+  rating             Float
+  contactEmail       String
+  verified           Boolean  @default(false)
+  specialties        String   @default("[]")
+  verificationStatus String   @default("draft")
+  sourceUrl          String?
+  sourceType         String   @default("internal_seed")
+  licenseStatus      String   @default("partner_provided")
+  verifiedBy         String?
+  verifiedAt         DateTime?
+  reviewNotes        String?
+  publishedAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  outfitLinks        OutfitManufacturer[]
 }
 
 model Outfit {
-  id                String   @id @default(cuid())
-  celebrityId       String
-  celebrity         Celebrity @relation(fields: [celebrityId], references: [id], onDelete: Cascade)
-  movieName         String
-  occasion          String
-  category          String
-  colorPalette      String
-  price             Int
-  imageUrl          String
-  description       String
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-  manufacturerLinks OutfitManufacturer[]
+  id                 String   @id @default(cuid())
+  celebrityId        String
+  celebrity          Celebrity @relation(fields: [celebrityId], references: [id], onDelete: Cascade)
+  movieName          String
+  occasion           String
+  category           String
+  colorPalette       String
+  price              Int
+  imageUrl           String
+  description        String
+  year               String?
+  characterName      String?
+  verificationStatus String   @default("draft")
+  sourceUrl          String?
+  sourceType         String   @default("internal_seed")
+  licenseStatus      String   @default("public_reference_only")
+  verifiedBy         String?
+  verifiedAt         DateTime?
+  reviewNotes        String?
+  publishedAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  manufacturerLinks  OutfitManufacturer[]
 }
 
 model OutfitManufacturer {
@@ -56,4 +83,16 @@ model OutfitManufacturer {
   manufacturer   Manufacturer @relation(fields: [manufacturerId], references: [id], onDelete: Cascade)
 
   @@unique([outfitId, manufacturerId])
+}
+
+model VerificationAuditLog {
+  id         String   @id @default(cuid())
+  entityType String
+  entityId   String
+  action     String
+  adminId    String
+  before     String?
+  after      String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
 }
