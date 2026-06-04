@@ -81,7 +81,8 @@ async function main() {
   }
 
   for (const outfit of outfitRecords) {
-    await prisma.outfit.upsert({
+    try {
+      await prisma.outfit.upsert({
       where: { id: outfit.id },
       update: {
         celebrityId: outfit.celebrityId,
@@ -122,15 +123,21 @@ async function main() {
         publishedAt: now,
         reviewNotes: "Imported as celebrity-inspired replica styling. Requires source URL and licensed asset evidence before commercial launch.",
       },
-    });
-
-    await prisma.outfitManufacturer.deleteMany({ where: { outfitId: outfit.id } });
-    for (const manufacturerId of outfit.manufacturerIds || []) {
-      await prisma.outfitManufacturer.upsert({
-        where: { outfitId_manufacturerId: { outfitId: outfit.id, manufacturerId } },
-        update: {},
-        create: { outfitId: outfit.id, manufacturerId },
       });
+      await prisma.outfitManufacturer.deleteMany({ where: { outfitId: outfit.id } });
+      for (const manufacturerId of outfit.manufacturerIds || []) {
+        try {
+          await prisma.outfitManufacturer.upsert({
+            where: { outfitId_manufacturerId: { outfitId: outfit.id, manufacturerId } },
+            update: {},
+            create: { outfitId: outfit.id, manufacturerId },
+          });
+        } catch (err) {
+          console.warn(`Skipped outfit-manufacturer link for outfit ${outfit.id} -> manufacturer ${manufacturerId}:`, err?.message || err);
+        }
+      }
+    } catch (err) {
+      console.warn(`Skipped outfit ${outfit.id} due to import error:`, err?.message || err);
     }
   }
 

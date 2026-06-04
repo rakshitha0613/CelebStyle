@@ -1,5 +1,8 @@
 import cors from "cors";
 import express from "express";
+import helmet from "helmet";
+import rateLimitLib from "express-rate-limit";
+import cookieParser from "cookie-parser";
 import { celebritiesRouter } from "./routes/celebrities.js";
 import { ordersRouter } from "./routes/orders.js";
 import { outfitsRouter } from "./routes/outfits.js";
@@ -22,42 +25,31 @@ const allowedOrigins = (process.env.CORS_ORIGIN ?? "http://localhost:3000")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
-
-const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
-
-function securityHeaders(_request: express.Request, response: express.Response, next: express.NextFunction) {
-  response.setHeader("X-Content-Type-Options", "nosniff");
-  response.setHeader("X-Frame-Options", "DENY");
-  response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  response.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
-  response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-  next();
-}
-
-function rateLimit(options: { windowMs: number; max: number }) {
-  return (request: express.Request, response: express.Response, next: express.NextFunction) => {
-    const key = `${request.ip}:${request.method}:${request.path}`;
-    const now = Date.now();
-    const current = rateLimitStore.get(key);
-    if (!current || current.resetAt <= now) {
-      rateLimitStore.set(key, { count: 1, resetAt: now + options.windowMs });
-      next();
-      return;
+// Use Helmet for standard security headers and HSTS/CSP
+const helmetOptions = {
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", "data:", "https:"],
+      connectSrc: ["'self'"],
+      fontSrc: ["'self'", "https:"]
     }
-    if (current.count >= options.max) {
-      response.status(429).json({ message: "Too many requests. Please try again shortly." });
-      return;
-    }
-    current.count += 1;
-    next();
-  };
-}
+  },
+  hsts: { maxAge: 63072000, includeSubDomains: true, preload: true }
+};
+
+// Global rate limiter (sensible defaults for demo)
+const globalLimiter = rateLimitLib({ windowMs: 60 * 1000, max: 300 });
 
 export function createApp() {
   const app = express();
 
   app.disable("x-powered-by");
-  app.use(securityHeaders);
+  app.use(helmet(helmetOptions));
+  app.use(globalLimiter);
+  app.use(cookieParser());
   app.use(cors({
     origin: (origin, callback) => {
       if (!origin || allowedOrigins.includes(origin)) {
@@ -78,7 +70,9 @@ export function createApp() {
   });
 
   app.use("/api/health", healthRouter);
-  app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, max: 30 }), authRouter);
+  // auth endpoints get a stricter limiter to reduce brute-force attempts
+  const authLimiter = rateLimitLib({ windowMs: 15 * 60 * 1000, max: 30 });
+  app.use("/api/auth", authLimiter, authRouter);
   app.use("/api/celebrities", celebritiesRouter);
   app.use("/api/outfits", outfitsRouter);
   app.use("/api/manufacturers", manufacturersRouter);

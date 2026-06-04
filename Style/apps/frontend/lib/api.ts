@@ -2,12 +2,64 @@
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
 
+import { refreshAccessToken } from "./auth";
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    cache: "no-store"
-  });
+  // Attach stored access token (if available) and send credentials so HttpOnly refresh cookie is sent
+  const raw = typeof window !== "undefined" ? window.localStorage.getItem("celebstyle-user") : null;
+  let authHeader = {} as Record<string,string>;
+  if (raw) {
+    try { const user = JSON.parse(raw); if (user?.token) authHeader = { Authorization: `Bearer ${user.token}` }; } catch {}
+  }
+  const doFetch = async () => {
+    const res = await fetch(`${BASE}${path}`, {
+      ...init,
+      credentials: "include",
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}), ...authHeader },
+      cache: "no-store",
+    });
+    // If unauthorized, attempt a single refresh and retry once
+    if (res.status === 401) {
+      try {
+        // call refresh endpoint to rotate access token (cookie sent because credentials: include)
+        const r = await fetch(`${BASE}/api/auth/refresh`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" } });
+        if (r.ok) {
+          const body = await r.json();
+          const newToken = body?.data?.token;
+          if (newToken) {
+            if (typeof window !== "undefined") {
+              const raw2 = window.localStorage.getItem("celebstyle-user");
+              if (raw2) {
+                try { const u = JSON.parse(raw2); u.token = newToken; window.localStorage.setItem("celebstyle-user", JSON.stringify(u)); } catch {}
+              }
+            }
+            // retry original request with new Authorization header
+            const retryHeaders = { ...(init?.headers ?? {}), Authorization: `Bearer ${newToken}` };
+            const retry = await fetch(`${BASE}${path}`, { ...init, credentials: "include", headers: { "Content-Type": "application/json", ...retryHeaders }, cache: "no-store" });
+            if (!retry.ok) {
+              const body = await retry.text();
+              throw new Error(`API ${path} → ${retry.status}: ${body}`);
+            }
+            return retry.json();
+          }
+        }
+      } catch (err) {
+        // fallthrough to error below
+      }
+    }
+    return res;
+  };
+
+  let res = await doFetch();
+  if (res.status === 401) {
+    // try to refresh once
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      authHeader = { Authorization: `Bearer ${newToken}` };
+      res = await doFetch();
+    }
+  }
+
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`API ${path} → ${res.status}: ${body}`);
@@ -283,5 +335,16 @@ export async function updateOrderStatus(id: string, status: OrderStatus): Promis
     method: "PATCH",
     body: JSON.stringify({ status }),
   });
+  return res.data;
+}
+
+// ─── Profile ─────────────────────────────────────────────────────────────────
+export async function getProfile(id: string) {
+  const res = await apiFetch<{ data: any }>(`/api/auth/profile/${id}`);
+  return res.data;
+}
+
+export async function updateProfile(id: string, body: any) {
+  const res = await apiFetch<{ data: any }>(`/api/auth/profile/${id}`, { method: "PUT", body: JSON.stringify(body) });
   return res.data;
 }

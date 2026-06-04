@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Navbar } from "@/components/navbar";
-import { getUser, clearUser, type User } from "@/lib/auth";
+import { getUser, clearUser, type User, refreshAccessToken } from "@/lib/auth";
 import { getWishlist, removeFromWishlist, type WishlistItem } from "@/lib/wishlist";
+import { getProfile, updateProfile } from "@/lib/api";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
 
@@ -28,6 +29,27 @@ export default function ProfilePage() {
     return () => window.removeEventListener("wishlist-change", onWishlist);
   }, [router]);
 
+  useEffect(() => {
+    // Try refreshing token on mount if profile fetch fails due to expired token
+    const tryRefresh = async () => {
+      if (!user) return;
+      try {
+        const profile = await getProfile(user.id);
+        // If profile fetched, optionally set fields
+      } catch (err) {
+        const newToken = await refreshAccessToken();
+        if (newToken) {
+          const profile = await getProfile(user.id);
+        } else {
+          clearUser();
+          router.push('/auth');
+        }
+      }
+    };
+    tryRefresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
   const handleLogout = () => {
     clearUser();
     router.push("/");
@@ -37,19 +59,13 @@ export default function ProfilePage() {
     if (!user) return;
     setSaving(true);
     try {
-      await fetch(`${BASE}/api/auth/profile/${user.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sizeProfile: {
-            chest: Number(sizeForm.chest) || undefined,
-            waist: Number(sizeForm.waist) || undefined,
-            hips: Number(sizeForm.hips) || undefined,
-            height: Number(sizeForm.height) || undefined,
-            preferredSize: sizeForm.preferredSize,
-          }
-        }),
-      });
+      await updateProfile(user.id, { sizeProfile: {
+        chest: Number(sizeForm.chest) || undefined,
+        waist: Number(sizeForm.waist) || undefined,
+        hips: Number(sizeForm.hips) || undefined,
+        height: Number(sizeForm.height) || undefined,
+        preferredSize: sizeForm.preferredSize,
+      } });
       setSaveMsg("Size profile saved ✓");
       setTimeout(() => setSaveMsg(""), 2000);
     } catch {
